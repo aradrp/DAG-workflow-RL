@@ -1,0 +1,20 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.2",
+  "numpy": "1.26.4",
+  "numba": "0.68.1",
+  "scipy": "1.16.3",
+  "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "workers": 8,
+  "episodes": 20,
+  "variants": [
+    "full",
+    "no_future",
+    "fixed",
+    "no_reservation",
+    "untrained",
+    "prior"
+  ],
+  "development": false,
+  "planned_runs": 270
+}

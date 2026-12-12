@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reservation-aware scheduling · Defense demo</title>
+<style>
+:root{color-scheme:light;--ink:#14283d;--muted:#51697b;--teal:#006f67;--line:#dbe5e9;--base:#f3f7f7;--white:#fff;--warn:#a64837}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--ink);font:15px/1.52 system-ui,-apple-system,sans-serif}main{max-width:1080px;margin:auto;padding:0 28px 48px}
+header{border-bottom:1px solid var(--line);padding:32px 0 25px;margin:0 0 26px;display:flex;align-items:end;justify-content:space-between;gap:20px}h1,h2,h3,p{margin:0}h1{font:700 clamp(30px,4vw,49px)/1.07 Georgia,serif;letter-spacing:-.8px;max-width:660px}header p{color:var(--muted);margin-top:12px}nav{display:flex;gap:14px;white-space:nowrap}a{color:var(--teal);text-underline-offset:3px}
+section{margin-bottom:28px;scroll-margin-top:15px}h2{font:700 29px/1.2 Georgia,serif;margin-bottom:14px}h3{font-size:15px;margin-bottom:10px}
+.panel{padding:22px;border:1px solid var(--line);border-radius:12px;background:white}.controls{display:flex;gap:13px 20px;align-items:end;flex-wrap:wrap;margin-bottom:20px}label{display:grid;gap:5px;color:var(--muted);font-size:13px;font-weight:650}
+select,button{font:inherit;color:var(--ink);background:#fff;border:1px solid #afc2ce;border-radius:6px;padding:7px 10px;min-height:37px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:not(:disabled):hover{background:#e9f4f2}select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #00867a;outline-offset:3px}
+.info{display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin-bottom:13px}.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;align-self:start}.fact{background:#edf5f3;border-radius:6px;padding:9px 10px;color:var(--teal);font-size:12px}.fact strong{display:block;color:var(--ink);font-size:20px;line-height:1.21;font-variant-numeric:tabular-nums}
+#event-detail{color:var(--muted);margin-top:10px;font-size:13px}.weight-row{display:grid;grid-template-columns:78px 1fr 45px;align-items:center;gap:6px;margin:0 0 4px;font-size:12px}.track{height:7px;border-radius:7px;background:#e0eaee;overflow:hidden}.bar{height:7px;background:var(--teal);border-radius:7px}small,.muted{color:var(--muted)}
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px}table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{padding:7px 9px;text-align:left;white-space:nowrap}thead{background:var(--ink);color:#fff}tr:nth-child(even){background:#f3f7f8}tbody tr.chosen{background:#dcefe9;color:#00574c;font-weight:700}.n{text-align:right}.navrow{display:flex;align-items:center;justify-content:space-between;margin-top:11px;gap:10px}.navrow div{display:flex;gap:6px}.warning{color:var(--warn)}.positive{color:var(--teal);font-weight:650}
+.result-info{margin:0 0 12px;color:var(--muted)}figure{margin:18px 0 0}figure img{width:min(100%,790px);display:block;margin:0 auto}figcaption{padding:6px 0 0;color:var(--muted);font-size:13px}
+footer{border-top:1px solid var(--line);padding-top:15px;color:var(--muted);font-size:13px}
+@media(max-width:690px){main{padding:0 14px 28px}header{align-items:start;flex-direction:column;padding-top:24px}header p{margin-top:6px}.panel{padding:13px}.info{grid-template-columns:1fr;gap:14px}th,td{padding:6px 7px}.controls{gap:9px}nav{gap:10px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>Reservation-aware workflow scheduling</h1><p>Inspect decisions from the validated reinforcement-learning schedules.</p></div><nav aria-label="Sections"><a href="#decisions">Decisions</a><a href="#results">Results</a></nav></header>
+<section id="decisions" aria-labelledby="decision-title">
+<h2 id="decision-title">Inspect a decision</h2>
+<div class="panel">
+<div class="controls"><label>Workflow and seed<select id="workflow"></select></label><label>Audited decision<select id="frame"></select></label></div>
+<div class="info">
+<div><div class="facts"><div class="fact"><strong id="ready"></strong>Ready tasks</div><div class="fact"><strong id="free"></strong>Free VMs</div><div class="fact"><strong id="scored"></strong>All pairs scored</div></div><p id="event-detail" aria-live="polite"></p></div>
+<div><h3>Objective weights at this event</h3><div id="weights"></div></div>
+</div>
+<h3>Learned scores and forecasts</h3>
+<div class="table-wrap"><table aria-label="Scored candidates"><thead><tr><th>Task</th><th>VM</th><th class="n">Score</th><th class="n">Child release lag (s)</th><th class="n">Peer delay (s)</th><th class="n">Next finish lag (s)</th><th class="n">Exposed wait (s)</th><th>Decision</th></tr></thead><tbody id="options"></tbody></table></div>
+<div class="navrow"><small id="page-label" aria-live="polite"></small><div><button id="back">Previous</button><button id="next">Next</button></div></div>
+<p class="muted" style="margin-top:12px">A dash indicates that the action has no eligible child or peer for the displayed forecast. The stored learned policy selected the highlighted pair.</p>
+</div></section>
+<section id="results" aria-labelledby="result-title"><h2 id="result-title">Evaluation results</h2><div class="panel"><p class="result-info" id="result-info"></p>
+<div class="table-wrap"><table aria-label="Relative benefit versus DAQ-TORL published means"><thead><tr><th>Group</th><th class="n">Makespan</th><th class="n">Energy</th><th class="n">Cost</th><th class="n">Tardiness</th></tr></thead><tbody id="comparison"></tbody></table></div>
+<figure><img src="data:image/png;base64,__ABLATION_PNG__" alt="Paired synthetic tardiness intervals for five comparators."><figcaption>Paired synthetic DAGs. Positive values favor the full actor. Comparators come from the same evaluator.</figcaption></figure>
+</div></section>
+<footer>Figures and decision frames are embedded from the shipped experimental artifacts. The demo runs offline.</footer>
+</main>
+<script id="evidence" type="application/json">__EVIDENCE_JSON__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.getElementById("evidence").textContent);
+const by=id=>document.getElementById(id);
+const workflow=by("workflow"), frame=by("frame");
+const perPage=10;
+let page=0;
+const fmt=new Intl.NumberFormat("en",{maximumFractionDigits:2});
+const number=v=>fmt.format(v);
+const labels=["Makespan","Energy","Cost","Tardiness"];
+function cell(row,text,cls){
+  const td=row.insertCell();
+  td.textContent=text;
+  if(cls) td.className=cls;
+}
+function weights(values){
+  by("weights").replaceChildren();
+  values.forEach((v,i)=>{
+    const row=document.createElement("div");
+    row.className="weight-row";
+    const label=document.createElement("span"); label.textContent=labels[i];
+    const track=document.createElement("div"); track.className="track";
+    const bar=document.createElement("div");bar.className="bar";bar.style.width=(100*v)+"%";
+    const value=document.createElement("span");value.textContent=(100*v).toFixed(1)+"%";
+    track.append(bar);row.append(label,track,value);by("weights").append(row);
+  });
+}
+function draw(){
+  const f=data.runs[Number(workflow.value)].frames[Number(frame.value)];
+  by("ready").textContent=number(f.ready);
+  by("free").textContent=number(f.free);
+  by("scored").textContent=number(f.candidates.length);
+  const chosen=f.candidates.find(r=>r[7]);
+  by("event-detail").textContent="Time "+number(f.simTime)+" s · Selected "+chosen[0]+" on "+chosen[1];
+  weights(f.weights);
+  const body=by("options");body.replaceChildren();
+  const end=Math.min((page+1)*perPage,f.candidates.length);
+  for(const r of f.candidates.slice(page*perPage,end)){
+    const tr=body.insertRow(); if(r[7]) tr.className="chosen";
+    cell(tr,r[0]);cell(tr,r[1]);cell(tr,r[2].toFixed(5),"n");
+    cell(tr,r[5]?number(r[3]):"—","n");cell(tr,r[6]?number(r[4]):"—","n");
+    cell(tr,number(r[8]),"n");cell(tr,number(r[9]),"n");
+    cell(tr,r[7]?"Selected":"");
+  }
+  by("page-label").textContent=number(page*perPage+1)+"–"+number(end)+" of "+number(f.candidates.length)+" options";
+  by("back").disabled=page===0;
+  by("next").disabled=end>=f.candidates.length;
+}
+function switchRun(){
+  const fs=data.runs[Number(workflow.value)].frames;
+  frame.replaceChildren(...fs.map((f,i)=>new Option("#"+f.step+(f.label?" · "+f.label:""),i)));
+  const peak=fs.findIndex(f=>f.label==="Peak coverage");
+  frame.value=String(Math.max(0,peak));
+  page=0;draw();
+}
+data.runs.forEach((r,i)=>workflow.add(new Option(r.label,i)));
+workflow.addEventListener("change",switchRun);
+frame.addEventListener("change",()=>{page=0;draw()});
+by("back").addEventListener("click",()=>{page--;draw()});
+by("next").addEventListener("click",()=>{page++;draw()});
+by("result-info").textContent=number(data.decisions)+" validated decisions and "+number(data.pairs)+" scores. "+
+data.cells+" of 24 cells cleared the nominal 5% margin versus published means. These percentages are descriptive.";
+for(const r of data.paperRelative){
+  const tr=by("comparison").insertRow();
+  cell(tr,r[0]);
+  for(const v of r.slice(1)) cell(tr,(v>=0?"+":"")+v.toFixed(2)+"%","n "+(v>5?"positive":v<0?"warning":""));
+}
+switchRun();
+</script>
+</body></html>

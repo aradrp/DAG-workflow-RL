@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.nb[ci]
+.venv/
+dev_data/
+reproduced/
+dev_reproduction/
+demo_replay/
+replayed_metrics.csv
+.DS_Store
+.env
+.vscode/
+.idea/
