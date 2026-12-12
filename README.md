@@ -1,6 +1,6 @@
 # Reservation-aware reinforcement learning for DAG workflows
 
-[راهنمای فارسی و دفاع](docs/guide-fa.pdf) · [Research manuscript](docs/research_manuscript.pdf) · [Offline demo](docs/defense_demo.html) · [Assignment](docs/course_assignment.pdf)
+[راهنمای فارسی](START_HERE_FA.md) · [Research manuscript](docs/research_manuscript.pdf) · [Assignment](docs/course_assignment.pdf)
 
 A four-head actor scores every ready task paired with every free VM. It combines successor availability, the delay a reservation imposes on competing tasks, and the part of its own placement delay that exceeds the available slack. A parameter-space reinforcement learning update trains a separate policy per workflow and seed. The frozen actor makes the final joint decision.
 
@@ -62,9 +62,8 @@ Use a new output directory each time. The supplementary steps precede manuscript
     python -m research.reproduce --runs reproduced --workers 6
     python -m research.figures --runs reproduced
     python -m research.manuscript --runs reproduced --output reproduced/manuscript.pdf
-    python -m research.demo --runs reproduced --output reproduced/defense_demo.html
 
-The manuscript generator is for this frozen study. Recheck narrative claims after changing the method. To regenerate the Persian PDF, print docs/guide-fa.html to A4 with backgrounds enabled and headers and footers disabled.
+The manuscript generator is for this frozen study. Recheck narrative claims after changing the method.
 
 ## What to inspect
 
@@ -72,5 +71,3 @@ The manuscript generator is for this frozen study. Recheck narrative claims afte
 - [Official results](submission/validated_metrics.csv) give makespan in seconds, joules, cents and total task tardiness in seconds. [Group summaries](submission/group_metrics.csv) include SD, median and extrema for six variants.
 - [Published comparisons](submission/published_daq_torl_comparison.csv), [paired controls](submission/synthetic_paired_statistics.csv), [seed-level results](submission/sensitivity/group_by_seed.csv) and [forecast errors](submission/forecast_summary.csv) answer distinct questions.
 - [Training code](scheduler/run.py), [actor and forecasts](scheduler/policy.py), [event engine](scheduler/engine.py) and [diagnostic forks](scheduler/calibration.py) implement the experiments.
-- Download the repository and open docs/defense_demo.html locally. The demonstration uses embedded data and needs no server. Page 5 of the Persian guide gives a 12-minute presentation plan.
-

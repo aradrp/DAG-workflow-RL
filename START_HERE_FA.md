@@ -1,7 +1,5 @@
 # راهنمای شروع
 
-اول [راهنمای فارسی پنج‌صفحه‌ای](docs/guide-fa.pdf) را بخوانید. برای دفاع، [دموی آفلاین](docs/defense_demo.html) را بعد از دانلود در مرورگر باز کنید. صفحهٔ آخر راهنما برنامهٔ ارائهٔ ۱۲ دقیقه‌ای را دارد.
-
 - [مقالهٔ پژوهشی انگلیسی](docs/research_manuscript.pdf) شامل روش، شبه‌کد، آزمایش، کران فیزیکی و منابع است.
 - [جدول داوری](submission/validated_metrics.csv) خروجی ۴۵ اجرای الزامی است. فایل‌های زمان‌بندی در [پوشهٔ اصلی تحویل](submission/schedules) هستند.
 - [نتیجهٔ پنج بذر تصادفی](submission/sensitivity/stability.csv) و [جدول مقایسه با مقاله](submission/published_daq_torl_comparison.csv) را جداگانه بررسی کنید.
