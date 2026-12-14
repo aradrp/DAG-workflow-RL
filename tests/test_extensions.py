@@ -76,6 +76,15 @@ class CostFloorTests(unittest.TestCase):
         np.testing.assert_allclose(totals, [chosen[m] for m in METRICS])
         self.assertTrue(official(self.w, records, events, blocks).done)
 
+    def test_price_only_ablation_never_uses_the_new_input(self):
+        objective = objective_config(cost_floor_episodes=10, cost_floor_grid="price_only")
+        theta, logs = train(self.p, 42, "full", 20, objective)
+        self.assertEqual(len(logs), 30)
+        if theta.shape[1] > BASE_D:
+            np.testing.assert_array_equal(theta[:, BASE_D:], 0.)
+        with self.assertRaises(ValueError):
+            objective_config(cost_floor_grid="other")
+
 
 if __name__ == "__main__":
     unittest.main()

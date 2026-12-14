@@ -38,11 +38,12 @@ Two exploratory studies were added after the primary study was frozen. Details, 
 | Inspiral | 0.069% | 0.044% | 0.046% | 99.980% |
 | Montage | 0.100% | 0.164% | 0.324% | 97.912% |
 
+- **Stability, ablations and fresh DAGs.** Under five seeds the package beats the printed mean in 19 of 24 cells every time. S2 cost and Inspiral are the unstable cells. Retrained ablations show that the extra cost-floor episodes cause the cost gain. The new input is what fixes Montage. On 12 freshly generated DAGs, fixed in advance, the rule lowers cost by 0.41% (Holm p = 0.008).
 - **Reward timing.** Charging a task's full lateness when it is assigned versus charging lateness as it accrues per interval made no significant difference on 30 matched DAGs at γ = 0.995 or 0.999 (all Holm p ≥ 0.99). See [submission/reward_timing](submission/reward_timing).
 
 ## Reproduce
 
-Tested on Windows 11, Python 3.12.2, Intel Core i9-13950HX, CPU only. Use a fresh environment. In PowerShell, from this directory:
+Tested on Windows 11, Python 3.12.2, Intel Core i9-13950HX, CPU only. The full check below, including `research.reproduce`, was repeated on Linux with Python 3.12.3 and 4 cores: all 405 schedules, 45 retrained actors and their scores matched exactly. Use Python 3.12. NumPy 1.26.4 has no wheel for 3.13. Use a fresh environment. In PowerShell, from this directory:
 
     python -m venv .venv
     .\.venv\Scripts\Activate.ps1
@@ -50,7 +51,13 @@ Tested on Windows 11, Python 3.12.2, Intel Core i9-13950HX, CPU only. Use a fres
     $env:OPENBLAS_NUM_THREADS = "1"
     $env:OMP_NUM_THREADS = "1"
 
-On Linux or macOS activate with `source .venv/bin/activate` and use `export` for the two thread limits. If PowerShell blocks activation, substitute `.\.venv\Scripts\python` for `python`. Initial compilation can take longer than inference.
+On Linux or macOS:
+
+    python3.12 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install -r requirements.txt
+    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ If PowerShell blocks activation, substitute `.\.venv\Scripts\python` for `python`. Initial compilation can take longer than inference.
 
 ### Check the supplied evidence
 
@@ -90,3 +97,4 @@ The manuscript generator is for this frozen study. Recheck narrative claims afte
 - [Official results](submission/validated_metrics.csv) give makespan in seconds, joules, cents and total task tardiness in seconds. [Group summaries](submission/group_metrics.csv) include SD, median and extrema for six variants.
 - [Published comparisons](submission/published_daq_torl_comparison.csv), [paired controls](submission/synthetic_paired_statistics.csv), [seed-level results](submission/sensitivity/group_by_seed.csv) and [forecast errors](submission/forecast_summary.csv) answer distinct questions.
 - [Training code](scheduler/run.py), [actor and forecasts](scheduler/policy.py), [event engine](scheduler/engine.py) and [diagnostic forks](scheduler/calibration.py) implement the experiments.
+- [Defense guide (Persian)](docs/defense/DEFENSE_GUIDE_FA.md) and [slides](docs/defense/defense_slides.pdf), rebuilt from the result files by `python docs/defense/build_slides.py`.
