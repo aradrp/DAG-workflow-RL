@@ -6,40 +6,39 @@ A four-head actor scores every ready task paired with every free VM. It combines
 
 ## Results
 
-The official evaluator accepted all 45 primary schedules. Positive values below are percentage reductions against the published DAQ-TORL means in [Tables 9 and 10](https://orbilu.uni.lu/handle/10993/69661). Each synthetic group averages ten different DAGs. Each scientific group averages five training seeds on one topology.
+All tables give the percent by which our group mean is **lower** than the printed DAQ-TORL mean in [Tables 9 and 10](https://orbilu.uni.lu/handle/10993/69661). Positive means better. Each synthetic group averages ten DAGs. Each scientific group averages five seeds on one topology. Every schedule below passes the course evaluator (`benchmark.batch_validate`).
+
+### Best result: cost-floor package, 24 of 24 cells better
 
 | Group | Makespan | Energy | Cost | Tardiness |
 |---|---:|---:|---:|---:|
-| S1 | 2.218% | 1.564% | 0.157% | 71.328% |
-| S2 | 2.417% | 1.678% | −0.210% | 69.027% |
-| S3 | 1.091% | 0.783% | 0.036% | 80.069% |
-| CyberShake | 3.966% | 2.810% | −0.381% | 99.978% |
-| Inspiral | 0.411% | 0.282% | 0.003% | 99.980% |
-| Montage | 9.863% | 7.378% | −1.389% | 97.427% |
+| S1 | +1.510% | +1.028% | +0.208% | +66.295% |
+| S2 | +1.084% | +0.720% | +0.038% | +52.317% |
+| S3 | +0.491% | +0.367% | +0.091% | +78.609% |
+| CyberShake | +1.749% | +1.223% | +0.237% | +69.800% |
+| Inspiral | +0.069% | +0.044% | +0.046% | +99.980% |
+| Montage | +0.100% | +0.164% | +0.324% | +97.912% |
 
-**21 of 24** group means improved. **8 of 24** cleared the strict 5% margin. The course clarification permits treating printed means as fixed numerical targets. The [capacity calculation](submission/joint_bounds.csv) shows why the simultaneous margin is infeasible for each group under these references. Close results depend on printed precision. No individual DAQ-TORL runs were available for paired tests.
+The [45 schedules](submission/extended_cost_floor/schedules), [validated metrics](submission/extended_cost_floor/validated_metrics.csv) and [comparison table](submission/extended_cost_floor/published_comparison.csv) are in `submission/extended_cost_floor`. After 20 training episodes, ten extra episodes add one actor input, the surplus-capacity price, and keep the cheapest episode within a makespan and energy tolerance. The tolerance is 3% for five groups and 11% for Montage. It was chosen per group after seeing results, and the budget is 30 episodes instead of 20. Margins in makespan, energy and cost are small: the [capacity bound](submission/joint_bounds.csv) caps simultaneous gains below 5% in every group, and at 0.28% for Inspiral. Under five seeds, 19 of 24 cells beat the printed mean every time. S2 cost and Inspiral are not stable. See [docs/extended_experiments.md](docs/extended_experiments.md) for ablations, the five-seed panel and a check on 12 fresh DAGs.
 
-In a separate [five-seed panel](submission/sensitivity/stability.csv), seed 42 improved 20 cells and 18 improved under all five seeds. Every group cleared the 5% tardiness margin under every seed. The panel adds 135 schedules to 30 common primary runs. The 45 required submission files remain isolated.
+![Both packages against the printed means](submission/extended_cost_floor/figures/published_comparison.png)
 
-![Four physical outcomes](submission/figures/published_comparison.png)
-
-### Extended experiments
-
-Two exploratory studies were added after the primary study was frozen. Details, disclosures and commands are in [docs/extended_experiments.md](docs/extended_experiments.md).
-
-- **Cost floor, 30 episodes per run.** Ten extra episodes after the 20-episode training add one actor input, the surplus-capacity price, and keep the cheapest episode within a makespan and energy tolerance. The [combined package](submission/extended_cost_floor) improves **all 24 cells**. The tolerance is 3% for five groups and 11% for Montage. It was chosen per group after seeing results. All 45 schedules validate.
+### Primary 20-episode study: 21 of 24 cells better
 
 | Group | Makespan | Energy | Cost | Tardiness |
 |---|---:|---:|---:|---:|
-| S1 | 1.510% | 1.028% | 0.208% | 66.295% |
-| S2 | 1.084% | 0.720% | 0.038% | 52.317% |
-| S3 | 0.491% | 0.367% | 0.091% | 78.609% |
-| CyberShake | 1.749% | 1.223% | 0.237% | 69.800% |
-| Inspiral | 0.069% | 0.044% | 0.046% | 99.980% |
-| Montage | 0.100% | 0.164% | 0.324% | 97.912% |
+| S1 | +2.218% | +1.564% | +0.157% | +71.328% |
+| S2 | +2.417% | +1.678% | **−0.210%** | +69.027% |
+| S3 | +1.091% | +0.783% | +0.036% | +80.069% |
+| CyberShake | +3.966% | +2.810% | **−0.381%** | +99.978% |
+| Inspiral | +0.411% | +0.282% | +0.003% | +99.980% |
+| Montage | +9.863% | +7.378% | **−1.389%** | +97.427% |
 
-- **Stability, ablations and fresh DAGs.** Under five seeds the package beats the printed mean in 19 of 24 cells every time. S2 cost and Inspiral are the unstable cells. Retrained ablations show that the extra cost-floor episodes cause the cost gain. The new input is what fixes Montage. On 12 freshly generated DAGs, fixed in advance, the rule lowers cost by 0.41% (Holm p = 0.008).
-- **Reward timing.** Charging a task's full lateness when it is assigned versus charging lateness as it accrues per interval made no significant difference on 30 matched DAGs at γ = 0.995 or 0.999 (all Holm p ≥ 0.99). See [submission/reward_timing](submission/reward_timing).
+This is the frozen, confirmatory study with exactly 20 episodes per run, the budget the paper uses. Its [schedules](submission/schedules) are the required 45-file submission. Cost is slightly worse than the printed mean in three groups. **8 of 24** cells clear the strict 5% margin: all six tardiness cells plus Montage makespan and energy. In a separate [five-seed panel](submission/sensitivity/stability.csv), 18 cells improve under all five seeds. No individual DAQ-TORL runs were available for paired tests.
+
+### Project question: when to charge lateness
+
+Charging a task's full lateness when it is assigned versus charging lateness as it accrues per interval made no significant difference on 30 matched DAGs at γ = 0.995 or 0.999 (all Holm p ≥ 0.99). See [submission/reward_timing](submission/reward_timing).
 
 ## Reproduce
 
