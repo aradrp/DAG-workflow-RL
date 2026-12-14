@@ -23,6 +23,23 @@ In a separate [five-seed panel](submission/sensitivity/stability.csv), seed 42 i
 
 ![Four physical outcomes](submission/figures/published_comparison.png)
 
+### Extended experiments
+
+Two exploratory studies were added after the primary study was frozen. Details, disclosures and commands are in [docs/extended_experiments.md](docs/extended_experiments.md).
+
+- **Cost floor, 30 episodes per run.** Ten extra episodes after the 20-episode training add one actor input, the surplus-capacity price, and keep the cheapest episode within a makespan and energy tolerance. The [combined package](submission/extended_cost_floor) improves **all 24 cells**. The tolerance is 3% for five groups and 11% for Montage. It was chosen per group after seeing results. All 45 schedules validate.
+
+| Group | Makespan | Energy | Cost | Tardiness |
+|---|---:|---:|---:|---:|
+| S1 | 1.510% | 1.028% | 0.208% | 66.295% |
+| S2 | 1.084% | 0.720% | 0.038% | 52.317% |
+| S3 | 0.491% | 0.367% | 0.091% | 78.609% |
+| CyberShake | 1.749% | 1.223% | 0.237% | 69.800% |
+| Inspiral | 0.069% | 0.044% | 0.046% | 99.980% |
+| Montage | 0.100% | 0.164% | 0.324% | 97.912% |
+
+- **Reward timing.** Charging a task's full lateness when it is assigned versus charging lateness as it accrues per interval made no significant difference on 30 matched DAGs at γ = 0.995 or 0.999 (all Holm p ≥ 0.99). See [submission/reward_timing](submission/reward_timing).
+
 ## Reproduce
 
 Tested on Windows 11, Python 3.12.2, Intel Core i9-13950HX, CPU only. Use a fresh environment. In PowerShell, from this directory:
@@ -62,6 +79,8 @@ Use a new output directory each time. The supplementary steps precede manuscript
     python -m research.reproduce --runs reproduced --workers 6
     python -m research.figures --runs reproduced
     python -m research.manuscript --runs reproduced --output reproduced/manuscript.pdf
+
+For the extended experiments see the commands in [docs/extended_experiments.md](docs/extended_experiments.md).
 
 The manuscript generator is for this frozen study. Recheck narrative claims after changing the method.
 

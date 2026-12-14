@@ -123,7 +123,7 @@ def compact(value):
 
 
 def main():
-    from .paper_text import intro, methods, results, conclusion
+    from .paper_text import intro, methods, results, conclusion, supplement
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=Path, default=Path("submission"))
     parser.add_argument("--output", type=Path, default=Path("docs/research_manuscript.pdf"))
@@ -133,6 +133,7 @@ def main():
     methods(paper)
     results(paper)
     conclusion(paper)
+    supplement(paper)
     paper.write()
 
 
