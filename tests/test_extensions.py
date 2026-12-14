@@ -85,6 +85,19 @@ class CostFloorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             objective_config(cost_floor_grid="other")
 
+    def test_restarts_keep_the_best_training_return(self):
+        single, logs1 = train(self.p, 42, "full", 8)
+        multi, logs = train(self.p, 42, "full", 8, objective_config(restarts=3))
+        again, _ = train(self.p, 42, "full", 8, objective_config(restarts=3))
+        np.testing.assert_array_equal(multi, again)
+        self.assertEqual(len(logs), 24)
+        self.assertEqual([r["return"] for r in logs[:8]], [r["return"] for r in logs1])
+        eligible = [r for r in logs if (r["episode"] - 1) % 8 >= 2]
+        chosen = next(r for r in logs if r["checkpoint"])
+        self.assertEqual(chosen["return"], max(r["return"] for r in eligible))
+        with self.assertRaises(ValueError):
+            objective_config(restarts=0)
+
 
 if __name__ == "__main__":
     unittest.main()

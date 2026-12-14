@@ -38,7 +38,7 @@ def write_csv(path, rows):
 DEFAULT_OBJECTIVE = {"cost_weight": 6., "tardiness_weight": .065,
                      "tardiness_timing": "episodic", "gamma": 1.,
                      "cost_floor_episodes": 0, "cost_floor_tolerance": .03,
-                     "cost_floor_lateness": .01, "cost_floor_grid": "surplus"}
+                     "cost_floor_lateness": .01, "cost_floor_grid": "surplus", "restarts": 1}
 # Extended-budget cost-floor stage: (shift of the price-premium coefficient in every head,
 # surplus_capacity_price coefficient in the cost head). Fixed before the official sweep.
 COST_FLOOR_GRID = ((0., -20.), (0., -40.), (0., -80.), (0., -160.), (0., -320.),
@@ -61,6 +61,9 @@ def objective_config(**overrides):
         raise ValueError(f"cost_floor_grid must be one of {tuple(COST_FLOOR_GRIDS)}")
     if not 0 <= config["cost_floor_episodes"] <= len(COST_FLOOR_GRIDS[config["cost_floor_grid"]]):
         raise ValueError(f"cost_floor_episodes must lie in [0, {len(COST_FLOOR_GRID)}]")
+    if int(config["restarts"]) != config["restarts"] or config["restarts"] < 1:
+        raise ValueError("restarts must be a positive integer")
+    config["restarts"] = int(config["restarts"])
     if config["cost_floor_tolerance"] < 0. or config["cost_floor_lateness"] < 0.:
         raise ValueError("cost-floor tolerances must be nonnegative")
     return config
@@ -127,8 +130,27 @@ def train(problem, seed, name, epochs, objective=DEFAULT_OBJECTIVE):
         return PRIOR.copy(), []
     if epochs < 4 or epochs % 2:
         raise ValueError("Use an even budget of at least four episodes")
-    center = PRIOR.copy()
     logs = []
+    best = -np.inf
+    restarts = objective.get("restarts", 1)
+    for restart in range(restarts):
+        # Restart 0 is the ordinary run. Later restarts use independent child streams.
+        stream = rng if restart == 0 else np.random.default_rng([seed, restart])
+        score, theta, index = explore(problem, stream, variant, epochs, objective, logs,
+                                      restart if restarts > 1 else None)
+        if score > best:
+            best, checkpoint, best_index = score, theta, index
+    if objective["cost_floor_episodes"]:
+        checkpoint, best_index = cost_floor(problem, variant, checkpoint, logs, best_index,
+                                            objective)
+    logs[best_index]["checkpoint"] = True
+    return checkpoint, logs
+
+
+def explore(problem, rng, variant, epochs, objective, logs, restart):
+    """One antithetic parameter-exploration run. Returns its best return after the first pair."""
+    n = len(problem[0])
+    center = PRIOR.copy()
     best = -np.inf
     for k in range(epochs // 2):
         noise = rng.normal(size=center.shape)
@@ -146,18 +168,15 @@ def train(problem, seed, name, epochs, objective=DEFAULT_OBJECTIVE):
                          "return": reward, "simulator_steps": n, "scored_pairs": coverage,
                          "max_pairs": peak, "rollout_steps": 0, "policy_gradient_updates": 0,
                          "update_norm": 0., "checkpoint": False,
-                         "episode_wall_s": time.perf_counter() - start})
+                         "episode_wall_s": time.perf_counter() - start,
+                         **({} if restart is None else {"restart": restart})})
         # Precondition the symmetric score-function gradient by diagonal variance.
         gain = np.tanh((returns[0] - returns[1]) / .015)
         step = .38 * gain * sigma * noise
         center += step
         logs[-1].update(policy_gradient_updates=1, update_norm=float(np.linalg.norm(step)),
                         episode_wall_s=time.perf_counter() - start)
-    if objective["cost_floor_episodes"]:
-        checkpoint, best_index = cost_floor(problem, variant, checkpoint, logs, best_index,
-                                            objective)
-    logs[best_index]["checkpoint"] = True
-    return checkpoint, logs
+    return best, checkpoint, best_index
 
 
 def cost_floor(problem, variant, checkpoint, logs, best_index, objective):
@@ -349,7 +368,7 @@ def experiment(args):
                                  cost_floor_episodes=args.cost_floor_episodes,
                                  cost_floor_tolerance=args.cost_floor_tolerance,
                                  cost_floor_lateness=args.cost_floor_lateness,
-                                 cost_floor_grid=args.cost_floor_grid)
+                                 cost_floor_grid=args.cost_floor_grid, restarts=args.restarts)
     jobs = [(inst, due, group, seed, name, args.output, args.episodes, objective)
             for name in args.variants for inst, due, group, seed in plan]
     config = {**host(), "cpu": os.environ.get("PROCESSOR_IDENTIFIER", ""),
@@ -393,6 +412,8 @@ def main():
     run.add_argument("--gamma", type=float, help="per-decision discount for timed tardiness charges")
     run.add_argument("--cost-floor-episodes", type=int,
                      help="extra cost-floor episodes after the ES budget (0 disables, at most 10)")
+    run.add_argument("--restarts", type=int,
+                     help="independent training runs per instance; the best training return is kept")
     run.add_argument("--cost-floor-grid", choices=("surplus", "price_only"),
                      help="surplus: the declared grid (default); price_only: ablation without the new input")
     run.add_argument("--cost-floor-tolerance", type=float,

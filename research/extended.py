@@ -111,7 +111,7 @@ def reproduce_job(job):
     objective = objective_config(**{k[len("objective_"):]: type(DEFAULT_OBJECTIVE[k[len("objective_"):]])(v)
                                     for k, v in row.items()
                                     if k.startswith("objective_") and v != ""})
-    actor, _ = train(problem, seed, "full", int(row["episodes"]) - objective["cost_floor_episodes"],
+    actor, _ = train(problem, seed, "full", (int(row["episodes"]) - objective["cost_floor_episodes"]) // objective["restarts"],
                      objective)
     folder = package / "runs" / "full" / f"{inst}__seed{seed}"
     with np.load(folder / "policy.npz") as archive:

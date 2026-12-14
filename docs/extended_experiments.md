@@ -81,6 +81,21 @@ Every synthetic DAG was retrained under the four seeds that the primary protocol
 
 We also tried, on these same seeds, 40 or 80 training episodes, a finer 20-point grid, and per-group tolerances between 0.5% and 15%. None made every cell pass for all five seeds. Seed-to-seed spread is larger than the remaining margin in S2 cost and Inspiral. We did not adopt any of these settings, because choosing them on the evaluation seeds would overfit.
 
+### Attempt to improve stability with restarts (negative result)
+
+We tested whether several independent training runs per instance, keeping the best training return, reduce seed-to-seed spread. Restart 0 is the ordinary run, so the primary results are unchanged. The number of restarts K was chosen on six new development DAGs only (`research/restart_selection.py`, generator seed 20261216, source inputs not used by the fresh check). The rule was fixed in advance: take the smallest K whose mean across-seed CV of makespan, energy and cost is within 10% of the lowest. It chose K = 4 (90 episodes per run):
+
+| K | Episodes per run | Mean across-seed CV |
+|---:|---:|---:|
+| 1 | 30 | 0.686% |
+| 2 | 50 | 0.838% |
+| **4** | **90** | **0.542%** |
+| 6 | 130 | 0.507% |
+
+We ran the five-seed panel once with K = 4 and the package's tolerances (3%, and 11% for Montage). It did not help. 19 of 24 cells pass under all five seeds, the same as before. Inspiral makespan and energy improve to 4/5, but Montage cost drops to 2/5 and Inspiral cost to 3/5. The seed-42 package falls to 23/24 because S2 cost misses by 0.027%. Making it pass would require choosing tolerances on the evaluation seeds again. We therefore **did not adopt restarts**. The 24/24 package above is unchanged. Results are in `submission/extended_cost_floor/restart_attempt/` and the option is `--restarts K`.
+
+Our reading: in S2 cost and Inspiral, the gap to the printed mean is smaller than the seed-to-seed spread of a single policy (Inspiral's joint headroom is 0.28%). Lower spread alone moves some seeds above the line and others below it.
+
 ### Ablations
 
 `python -m research.extended_ablation ...` (command in the module docstring). Every arm is retrained from scratch with the same seeds. The full arm is the uniform 3% sweep. Paired results on 30 synthetic DAGs use Wilcoxon, Holm across four metrics and paired bootstrap. Positive means the full arm is lower.

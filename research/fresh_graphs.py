@@ -46,8 +46,8 @@ def write_deadlines(path, task_ids, values):
             out.writerow((task, repr(float(value))))
 
 
-def generate(directory, index, group, source, n, kb_range):
-    rng = np.random.default_rng(SEED + index)
+def generate(directory, index, group, source, n, kb_range, seed=SEED, prefix="fresh"):
+    rng = np.random.default_rng(seed + index)
     base = json.loads((ROOT / "data" / f"{source}.json").read_text(encoding="utf-8"))
     tasks = [{"task_id": f"F{i + 1}", "mi": float(rng.uniform(5e6, 15e6))} for i in range(n)]
     roots = int(rng.integers(12, 22))
@@ -59,10 +59,10 @@ def generate(directory, index, group, source, n, kb_range):
             edges.add((int(rng.integers(max(0, i - window), i)), i))
     edge_rows = [{"src": f"F{a + 1}", "dst": f"F{b + 1}", "data_kb": float(rng.uniform(*kb_range))}
                  for a, b in sorted(edges)]
-    name = f"fresh_{group.lower()}_{index:02d}"
+    name = f"{prefix}_{group.lower()}_{index:02d}"
     instance = directory / f"{name}.json"
     instance.write_text(json.dumps({"scenario": "fresh_generated_check", "source_vms": source,
-                                    "generator_seed": SEED + index, "n_tasks": n,
+                                    "generator_seed": seed + index, "n_tasks": n,
                                     "vms": base["vms"], "net_profile": base["net_profile"],
                                     "tasks": tasks, "edges": edge_rows}), encoding="utf-8")
     due = directory / f"{name}.csv"

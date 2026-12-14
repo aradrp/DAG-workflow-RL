@@ -64,6 +64,10 @@ def main():
     if len(episodes) != 1:
         raise ValueError("The package mixes cost-floor budgets")
     budget = episodes.pop()
+    restarts = {int(r.get("objective_restarts") or 1) for r in read(args.package / "per_run.csv")}
+    if len(restarts) != 1:
+        raise ValueError("The package mixes restart counts")
+    restarts = restarts.pop()
     rows = [dict(instance=r["instance"], group=r["group"], seed=int(r["seed"]),
                  **{m: r[m] for m in METRICS}, assignments=r["assignments"],
                  training_s=r["training_s"], inference_s=r["inference_s"],
@@ -72,7 +76,8 @@ def main():
             for r in read(args.package / "per_run.csv")]
     seen = {(r["instance"], int(r["seed"])) for r in rows}
     jobs = [(inst, seed, g, target,
-             objective_config(cost_floor_episodes=budget, cost_floor_tolerance=next(iter(tolerance[g]))))
+             objective_config(cost_floor_episodes=budget, cost_floor_tolerance=next(iter(tolerance[g])),
+                              restarts=restarts))
             for inst, g, _, _ in evaluation_plan(ROOT / "data")
             if g in GROUPS[:3] for seed in REAL_SEEDS if (inst.stem, seed) not in seen]
     warm()
@@ -82,7 +87,7 @@ def main():
     write_csv(target / "per_run.csv", rows)
     write_csv(target / "budget.csv", [dict(extra_jobs=len(jobs), reused=len(seen),
               workers=args.workers, wall_s=time.perf_counter() - start,
-              episodes_per_job=20 + budget)])
+              episodes_per_job=20 * restarts + budget)])
     summarize(rows, target)
     print(f"Five seeds on 33 workflows, {len(jobs)} additional fits, {len(seen)} reused.")
     for r in read(target / "stability.csv"):
