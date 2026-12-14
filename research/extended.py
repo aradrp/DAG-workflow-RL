@@ -7,18 +7,20 @@ means. Group-to-sweep choices are recorded in sources.csv.
 
     python -m research.extended --source runs_t03 S1 S2 S3 CyberShake Inspiral \
         --source runs_t11 Montage --output submission/extended_cost_floor
+    python -m research.extended --reproduce submission/extended_cost_floor
 """
 import argparse
 import json
 import shutil
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-from benchmark import replay_schedule
+from benchmark import Workflow, replay_schedule
 from benchmark.batch_validate import evaluation_plan
-from scheduler.run import METRICS, write_csv
-from scheduler.workflow import ROOT
+from scheduler.run import DEFAULT_OBJECTIVE, METRICS, episode, objective_config, train, write_csv
+from scheduler.workflow import ROOT, pack
 from .analyze import GROUPS, PUBLISHED, read
 
 
@@ -100,14 +102,51 @@ def seed_level(validated):
     return out
 
 
+def reproduce_job(job):
+    package, row = job
+    inst = row["instance"]
+    seed = int(row["seed"])
+    w = Workflow(ROOT / "data" / f"{inst}.json", ROOT / "deadlines" / f"{inst}.csv")
+    problem = pack(w)
+    objective = objective_config(**{k[len("objective_"):]: type(DEFAULT_OBJECTIVE[k[len("objective_"):]])(v)
+                                    for k, v in row.items()
+                                    if k.startswith("objective_") and v != ""})
+    actor, _ = train(problem, seed, "full", int(row["episodes"]) - objective["cost_floor_episodes"],
+                     objective)
+    folder = package / "runs" / "full" / f"{inst}__seed{seed}"
+    with np.load(folder / "policy.npz") as archive:
+        np.testing.assert_array_equal(actor, archive["theta"])
+    records, *_ = episode(problem, actor, 0, False)
+    recorded = [(w.tindex[r["task_id"]], w.vindex[r["vm_id"]])
+                for r in read(package / "schedules" / f"{inst}__seed{seed}.csv")]
+    np.testing.assert_array_equal(records[:, 1:3], recorded)
+    return inst, seed
+
+
+def reproduce(package, workers):
+    """Retrain every package actor from its logged objective and compare actor and schedule."""
+    rows = read(package / "per_run.csv")
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        done = list(pool.map(reproduce_job, [(package, r) for r in rows]))
+    print(f"Retrained {len(done)} extended actors; coefficients and schedules match exactly.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source", nargs="+", action="append", required=True,
+    parser.add_argument("--source", nargs="+", action="append",
                         metavar=("DIRECTORY", "GROUP"),
                         help="an extended sweep directory followed by the groups taken from it")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--reproduce", type=Path, metavar="PACKAGE",
+                        help="retrain all actors of an assembled package and check them")
+    parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
+    if args.reproduce:
+        reproduce(args.reproduce, args.workers)
+        return
+    if not args.source or not args.output:
+        parser.error("--source and --output are required to assemble a package")
     sources = [(Path(entry[0]), entry[1:]) for entry in args.source]
     comparison = assemble(sources, args.output)
     wins = sum(r["beats_printed_mean"] for r in comparison)

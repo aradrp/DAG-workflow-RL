@@ -199,6 +199,25 @@ def supplement(b):
               next(r["cost_floor_tolerance"] for r in read(extended / "sources.csv") if r["group"] == g))
              for g in GROUPS], [100, 76, 76, 76, 84, 80], numeric=(1, 2, 3, 4, 5))
     b.p("Table S1. Relative benefit of the extended package against printed DAQ-TORL means. All 24 cells improve and the public evaluator accepts all 45 schedules. The tolerance was 3% for five groups. Montage used 11% because 3% admitted no cheaper episode there. This group-level choice was made after seeing results. No single tolerance passed every group. Margins are small and Inspiral cost leads by only 0.046%.", "caption")
+    stability = extended / "sensitivity" / "stability.csv"
+    if stability.exists():
+        b.h2("Seeds, ablations and fresh DAGs")
+        wins = read(stability)
+        b.table(("Group", "M", "E", "C", "L"),
+                [(g, *(f"{x['wins']}/5" for x in wins if x["group"] == g)) for g in GROUPS],
+                [120, 90, 90, 90, 102], numeric=(1, 2, 3, 4))
+        b.p("Table S2. Seeds out of five whose group mean beats the printed mean. Synthetic DAGs were retrained under all five seeds with their group tolerance. Nineteen cells pass under every seed, against 18 for the primary actor. S2 cost and Inspiral, the cells with the least physical headroom, remain unstable. Longer training, a finer grid and other tolerances tried on these seeds did not fix them and were not adopted.", "caption")
+        abl = {(x["comparator"], x["metric"]): x for x in read(extended / "ablations" / "paired_synthetic.csv")}
+        fresh = {(x["comparator"], x["metric"]): x for x in read(extended / "fresh" / "paired.csv")}
+        rows = []
+        for label, source, name in (("Primary, 20 ep.", abl, "primary"), ("Plain 30 ep.", abl, "es30"),
+                                    ("Price only", abl, "price_only"), ("Fresh: primary", fresh, "primary"),
+                                    ("Fresh: price only", fresh, "price_only")):
+            rows.append((label, *(f"{float(source[name, m]['mean_percent_benefit']):+.3f}%" for m in METRICS[:3]),
+                         f"{float(source[name, METRICS[2]]['holm_p']):.3g}"))
+        b.table(("Cost floor vs", "M", "E", "C", "Cost Holm p"), rows, [130, 86, 86, 86, 104],
+                numeric=(1, 2, 3, 4))
+        b.p("Table S3. Mean paired benefit of the 3% cost-floor arm on 30 released synthetic DAGs, then on 12 fresh DAGs generated with a seed fixed in advance. All arms were retrained. Extra ordinary episodes do not lower cost. The surplus-capacity input is not significant against the price-only grid on released synthetic DAGs, but it is on fresh DAGs. It is the only variant that fixes Montage cost: with an 11% tolerance the price-only arm stays at −1.314% against the printed mean.", "caption")
     gamma = sorted(timing.glob("gamma_*")) if timing.exists() else []
     if not gamma:
         return
@@ -213,4 +232,4 @@ def supplement(b):
                           f"{float(x['holm_p']):.3f}"))
     b.table(("Gamma", "Metric", "Mean", "Median", "95% CI, %", "Holm p"), table,
             [62, 90, 74, 74, 120, 72], numeric=(2, 3, 4, 5))
-    b.p("Table S2. Interval minus assignment arm on 30 matched synthetic DAGs. Positive means the interval arm is lower. No difference is significant. Both arms freeze the same actor on 7 of 30 DAGs at gamma 0.995 and on 19 of 30 at 0.999, so medians are near zero. With an episodic parameter-space learner, charge timing matters only through the discount. All six group means are in reward_timing/*/group_comparison.csv.", "caption")
+    b.p("Table S4. Interval minus assignment arm on 30 matched synthetic DAGs. Positive means the interval arm is lower. No difference is significant. Both arms freeze the same actor on 7 of 30 DAGs at gamma 0.995 and on 19 of 30 at 0.999, so medians are near zero. With an episodic parameter-space learner, charge timing matters only through the discount. All six group means are in reward_timing/*/group_comparison.csv.", "caption")

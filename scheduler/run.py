@@ -38,11 +38,14 @@ def write_csv(path, rows):
 DEFAULT_OBJECTIVE = {"cost_weight": 6., "tardiness_weight": .065,
                      "tardiness_timing": "episodic", "gamma": 1.,
                      "cost_floor_episodes": 0, "cost_floor_tolerance": .03,
-                     "cost_floor_lateness": .01}
+                     "cost_floor_lateness": .01, "cost_floor_grid": "surplus"}
 # Extended-budget cost-floor stage: (shift of the price-premium coefficient in every head,
 # surplus_capacity_price coefficient in the cost head). Fixed before the official sweep.
 COST_FLOOR_GRID = ((0., -20.), (0., -40.), (0., -80.), (0., -160.), (0., -320.),
                    (.5, -20.), (.5, -40.), (.5, -80.), (.5, -160.), (.5, -320.))
+# Ablation: the same budget spent only on the existing price-premium coefficient.
+COST_FLOOR_GRIDS = {"surplus": COST_FLOOR_GRID,
+                    "price_only": tuple((round(.15 * k, 2), 0.) for k in range(1, 11))}
 TIMINGS = ("episodic", "assignment", "interval")
 
 
@@ -54,7 +57,9 @@ def objective_config(**overrides):
         raise ValueError("gamma must lie in (0, 1]")
     if config["cost_weight"] < 0. or config["tardiness_weight"] < 0.:
         raise ValueError("objective weights must be nonnegative")
-    if not 0 <= config["cost_floor_episodes"] <= len(COST_FLOOR_GRID):
+    if config["cost_floor_grid"] not in COST_FLOOR_GRIDS:
+        raise ValueError(f"cost_floor_grid must be one of {tuple(COST_FLOOR_GRIDS)}")
+    if not 0 <= config["cost_floor_episodes"] <= len(COST_FLOOR_GRIDS[config["cost_floor_grid"]]):
         raise ValueError(f"cost_floor_episodes must lie in [0, {len(COST_FLOOR_GRID)}]")
     if config["cost_floor_tolerance"] < 0. or config["cost_floor_lateness"] < 0.:
         raise ValueError("cost-floor tolerances must be nonnegative")
@@ -169,7 +174,8 @@ def cost_floor(problem, variant, checkpoint, logs, best_index, objective):
     tolerance = objective["cost_floor_tolerance"]
     best_cost = base[2]
     selected = (checkpoint, best_index)
-    for shift, surplus in COST_FLOOR_GRID[:objective["cost_floor_episodes"]]:
+    grid = COST_FLOOR_GRIDS[objective.get("cost_floor_grid", "surplus")]
+    for shift, surplus in grid[:objective["cost_floor_episodes"]]:
         start = time.perf_counter()
         theta = np.zeros((4, D))
         theta[:, :checkpoint.shape[1]] = checkpoint
@@ -342,7 +348,8 @@ def experiment(args):
                                  tardiness_timing=args.tardiness_timing, gamma=args.gamma,
                                  cost_floor_episodes=args.cost_floor_episodes,
                                  cost_floor_tolerance=args.cost_floor_tolerance,
-                                 cost_floor_lateness=args.cost_floor_lateness)
+                                 cost_floor_lateness=args.cost_floor_lateness,
+                                 cost_floor_grid=args.cost_floor_grid)
     jobs = [(inst, due, group, seed, name, args.output, args.episodes, objective)
             for name in args.variants for inst, due, group, seed in plan]
     config = {**host(), "cpu": os.environ.get("PROCESSOR_IDENTIFIER", ""),
@@ -386,6 +393,8 @@ def main():
     run.add_argument("--gamma", type=float, help="per-decision discount for timed tardiness charges")
     run.add_argument("--cost-floor-episodes", type=int,
                      help="extra cost-floor episodes after the ES budget (0 disables, at most 10)")
+    run.add_argument("--cost-floor-grid", choices=("surplus", "price_only"),
+                     help="surplus: the declared grid (default); price_only: ablation without the new input")
     run.add_argument("--cost-floor-tolerance", type=float,
                      help="allowed relative makespan and energy increase in the cost-floor stage")
     run.add_argument("--cost-floor-lateness", type=float,

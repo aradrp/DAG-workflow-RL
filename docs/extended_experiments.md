@@ -1,6 +1,6 @@
 # Extended experiments
 
-Two studies were added after the primary 20-episode study was frozen. Both are exploratory. The 45 primary schedules in `submission/schedules` and every primary result are unchanged. Re-running the primary sweep with the new code reproduces all 270 policies bit for bit.
+Studies added after the primary 20-episode study was frozen. Both are exploratory. The 45 primary schedules in `submission/schedules` and every primary result are unchanged. Re-running the primary sweep with the new code reproduces all 270 policies bit for bit.
 
 ## 1. Extended-budget cost floor
 
@@ -58,8 +58,53 @@ Disclosures:
     python -m research.extended --source cost_floor_tol003 S1 S2 S3 CyberShake Inspiral --source cost_floor_tol011 Montage --output extended_package
     python -m benchmark.batch_validate --schedules extended_package/schedules --output extended_package/validated.csv
     python -m research.verify --runs extended_package
+    python -m research.extended --reproduce extended_package
 
 Each sweep takes under a minute on four cores.
+
+### Five-seed stability
+
+`python -m research.extended_stability --package submission/extended_cost_floor --workers 4`
+
+Every synthetic DAG was retrained under the four seeds that the primary protocol does not use (42, 1042, 2042, 3042 and 4042 in total), each with its group's tolerance. The 45 package runs are reused, which makes 135 new fits. Group means per seed were compared with the printed means.
+
+| Group | Makespan | Energy | Cost | Tardiness |
+|---|---:|---:|---:|---:|
+| S1 | 5/5 | 5/5 | 5/5 | 5/5 |
+| S2 | 5/5 | 5/5 | **2/5** | 5/5 |
+| S3 | 5/5 | 5/5 | 5/5 | 5/5 |
+| CyberShake | 5/5 | 5/5 | 5/5 | 5/5 |
+| Inspiral | **3/5** | **3/5** | **4/5** | 5/5 |
+| Montage | **4/5** | 5/5 | 5/5 | 5/5 |
+
+**19 of 24 cells beat the printed mean under all five seeds.** The primary 20-episode panel had 18. The five-seed group mean is better than the printed value in 23 cells. S2 cost misses by 0.002% (range over seeds −0.060% to +0.056%). The weak cells are the ones with the smallest physical headroom: the capacity bound allows at most 0.28% simultaneous gain for Inspiral and 1.8% for S2. Seed ranges are in `sensitivity/group_by_seed.csv`.
+
+We also tried, on these same seeds, 40 or 80 training episodes, a finer 20-point grid, and per-group tolerances between 0.5% and 15%. None made every cell pass for all five seeds. Seed-to-seed spread is larger than the remaining margin in S2 cost and Inspiral. We did not adopt any of these settings, because choosing them on the evaluation seeds would overfit.
+
+### Ablations
+
+`python -m research.extended_ablation ...` (command in the module docstring). Every arm is retrained from scratch with the same seeds. The full arm is the uniform 3% sweep. Paired results on 30 synthetic DAGs use Wilcoxon, Holm across four metrics and paired bootstrap. Positive means the full arm is lower.
+
+| Comparator | Makespan | Energy | Cost | Cost Holm p |
+|---|---:|---:|---:|---:|
+| Primary, 20 episodes | −0.905% | −0.644% | **+0.113%** | 0.0005 |
+| Budget-matched, 30 ordinary episodes | −1.013% | −0.728% | **+0.101%** | 0.004 |
+| Same 10 extra episodes, price premium only | −0.175% | −0.136% | +0.056% | 0.354 |
+
+The cost-floor stage buys a significant cost reduction with makespan and energy, as designed. Extra training without it does not lower cost. On synthetic DAGs the new surplus-capacity input is not significantly better than spending the same ten episodes on the existing price coefficient. On the scientific topologies it decides the result. At the 11% Montage tolerance, the price-only arm leaves Montage cost at −1.314% against the printed mean, while the full arm reaches +0.324% (`ablations/montage_tol011/`). At 3% on Inspiral, the price-only arm is 0.092% cheaper but 1.42% slower than the full arm, and it loses the printed makespan target.
+
+### Fresh DAGs
+
+`python -m research.fresh_graphs --output submission/extended_cost_floor/fresh --workers 4`
+
+The generator, its seed and the three arms were fixed before any fresh run. Twelve new DAGs (four each shaped like S1, S2 and S3) copy the VM set and network of a released input but draw a new topology, MI values and transfer sizes. Due dates use the course rule: a deterministic minimum-EFT reference plus 10%. Seed 42 and a 3% tolerance were used. No published reference exists for these DAGs, so each arm is compared with the others.
+
+| Cost floor versus | Makespan | Energy | Cost | Cost Holm p |
+|---|---:|---:|---:|---:|
+| Primary, 20 episodes | −1.397% | −0.993% | **+0.413%** | 0.008 |
+| Price premium only | −0.911% | −0.665% | **+0.367%** | 0.023 |
+
+Cost fell on 10 of 12 fresh DAGs. On the other two the rule kept the checkpoint. Out of sample, the surplus-capacity input lowers cost significantly more than the price-only alternative. The rule behaves as it did on the released inputs: about 0.4% cost for about 1.4% makespan.
 
 ## 2. Reward timing: lateness at assignment versus per interval
 
