@@ -33,3 +33,7 @@ For a provenanced set of 45 DAQ-TORL schedules, run the following in a fresh rep
 
 The code checks file names and replays all actions. The operator must establish that the schedules really came from the reference method. Until then, only the published group comparison applies. The [capacity certificate](../research/bounds.py) uses printed targets and continuous busy-time variables. It relaxes precedence and communication constraints. Its mixture weights certify a lower bound and have no influence on the policy.
 
+
+## Extended experiments
+
+The exploratory cost-floor package and the reward-timing study are documented in [extended_experiments.md](extended_experiments.md). They leave every primary result in this record unchanged.

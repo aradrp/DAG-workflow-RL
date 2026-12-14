@@ -14,7 +14,7 @@ import numpy as np
 from benchmark import EventDrivenEnv, Workflow
 from benchmark.batch_validate import evaluation_plan
 from .engine import VARIANTS, episode
-from .policy import D, FORECAST_FIELDS, PRIOR, SIGMA
+from .policy import BASE_D, D, FORECAST_FIELDS, PRIOR, SIGMA
 from .workflow import ROOT, host, make_development_cases, pack
 
 METRICS = ("makespan_s", "energy_j", "cost_cents", "sla_tardiness_s")
@@ -34,20 +34,90 @@ def write_csv(path, rows):
         out.writerows(rows)
 
 
-def utility(metrics, unit):
+# Internal training objective. The defaults reproduce the frozen primary study.
+DEFAULT_OBJECTIVE = {"cost_weight": 6., "tardiness_weight": .065,
+                     "tardiness_timing": "episodic", "gamma": 1.,
+                     "cost_floor_episodes": 0, "cost_floor_tolerance": .03,
+                     "cost_floor_lateness": .01}
+# Extended-budget cost-floor stage: (shift of the price-premium coefficient in every head,
+# surplus_capacity_price coefficient in the cost head). Fixed before the official sweep.
+COST_FLOOR_GRID = ((0., -20.), (0., -40.), (0., -80.), (0., -160.), (0., -320.),
+                   (.5, -20.), (.5, -40.), (.5, -80.), (.5, -160.), (.5, -320.))
+TIMINGS = ("episodic", "assignment", "interval")
+
+
+def objective_config(**overrides):
+    config = {**DEFAULT_OBJECTIVE, **{k: v for k, v in overrides.items() if v is not None}}
+    if config["tardiness_timing"] not in TIMINGS:
+        raise ValueError(f"tardiness_timing must be one of {TIMINGS}")
+    if not 0. < config["gamma"] <= 1.:
+        raise ValueError("gamma must lie in (0, 1]")
+    if config["cost_weight"] < 0. or config["tardiness_weight"] < 0.:
+        raise ValueError("objective weights must be nonnegative")
+    if not 0 <= config["cost_floor_episodes"] <= len(COST_FLOOR_GRID):
+        raise ValueError(f"cost_floor_episodes must lie in [0, {len(COST_FLOOR_GRID)}]")
+    if config["cost_floor_tolerance"] < 0. or config["cost_floor_lateness"] < 0.:
+        raise ValueError("cost-floor tolerances must be nonnegative")
+    return config
+
+
+def lateness_signal(records, due):
+    """Per-decision tardiness charges for the two reward-timing schemes.
+
+    assignment: decision k is charged the full lateness max(0, F - due) of the task it places.
+    interval:   decision k is charged the lateness accrued by all tasks during the simulated
+                interval [event_k, event_{k+1}); the first interval starts at time zero and
+                the last one ends at the makespan.
+    Both sequences sum to the official total task tardiness.
+    """
+    task = records[:, 1].astype(np.int64)
+    finish = records[:, 4]
+    assignment = np.maximum(0., finish - due[task])
+    late = finish > due[task]
+    start = due[task][late]
+    stop = finish[late]
+    edges = np.append(records[:, 0], finish.max())
+    edges[0] = min(edges[0], 0., float(start.min()) if len(start) else 0.)
+    edges = np.maximum.accumulate(edges)
+    # Accumulated lateness G(x) = sum_i clip(x - due_i, 0, F_i - due_i), evaluated at every edge.
+    a = np.sort(start)
+    b = np.sort(stop)
+    ca = np.concatenate(([0.], np.cumsum(a)))
+    cb = np.concatenate(([0.], np.cumsum(b)))
+    ka = np.searchsorted(a, edges, side="left")
+    kb = np.searchsorted(b, edges, side="left")
+    accrued = (ka * edges - ca[ka]) - (kb * edges - cb[kb])
+    interval = np.diff(accrued)
+    return assignment, interval
+
+
+def discounted_total(charges, gamma):
+    """Discounted charge sum rescaled so that gamma = 1 gives the plain total."""
+    if gamma == 1.:
+        return float(charges.sum())
+    weights = gamma ** np.arange(len(charges))
+    return float(len(charges) * (weights @ charges) / weights.sum())
+
+
+def utility(metrics, unit, objective=DEFAULT_OBJECTIVE, records=None, due=None):
     """Episodic return. Each term is dimensionless and lower outcomes help."""
     m, energy, cost, late = metrics
+    if objective["tardiness_timing"] != "episodic":
+        assignment, interval = lateness_signal(records, due)
+        charges = assignment if objective["tardiness_timing"] == "assignment" else interval
+        late = discounted_total(charges, objective["gamma"])
     return -(np.log(m / unit[1]) + np.log(energy / unit[2]) +
-             6. * np.log(cost / unit[3]) + .065 * np.log1p(late / unit[1]))
+             objective["cost_weight"] * np.log(cost / unit[3]) +
+             objective["tardiness_weight"] * np.log1p(late / unit[1]))
 
 
-def train(problem, seed, name, epochs):
+def train(problem, seed, name, epochs, objective=DEFAULT_OBJECTIVE):
     """Symmetric parameter-exploring policy gradients with a training checkpoint."""
     rng = np.random.default_rng(seed)
     n = len(problem[0])
     variant = VARIANTS[name]
     if name == "untrained":
-        return rng.normal(0., .02, (4, D)), []
+        return rng.normal(0., .02, (4, BASE_D)), []
     if name == "prior":
         return PRIOR.copy(), []
     if epochs < 4 or epochs % 2:
@@ -62,8 +132,8 @@ def train(problem, seed, name, epochs):
         for sign in (1, -1):
             start = time.perf_counter()
             theta = center + sign * sigma * noise
-            _, metric, coverage, peak, _, _ = episode(problem, theta, variant, False)
-            reward = utility(metric, problem[-1])
+            records, metric, coverage, peak, _, _ = episode(problem, theta, variant, False)
+            reward = utility(metric, problem[-1], objective, records, problem[3])
             returns.append(reward)
             if k > 0 and reward > best:
                 best, checkpoint, best_index = reward, theta, len(logs)
@@ -78,8 +148,47 @@ def train(problem, seed, name, epochs):
         center += step
         logs[-1].update(policy_gradient_updates=1, update_norm=float(np.linalg.norm(step)),
                         episode_wall_s=time.perf_counter() - start)
+    if objective["cost_floor_episodes"]:
+        checkpoint, best_index = cost_floor(problem, variant, checkpoint, logs, best_index,
+                                            objective)
     logs[best_index]["checkpoint"] = True
     return checkpoint, logs
+
+
+def cost_floor(problem, variant, checkpoint, logs, best_index, objective):
+    """Extra episodes that lower cost within declared limits around the trained checkpoint.
+
+    Each episode evaluates one fixed grid point. The candidate is admissible when makespan
+    and energy stay within (1 + tolerance) of the checkpoint and the extra total tardiness
+    stays below cost_floor_lateness times the sum of task due dates. The cheapest
+    admissible episode, or the checkpoint itself, becomes the frozen actor.
+    """
+    n = len(problem[0])
+    due_sum = float(problem[3].sum())
+    base = np.array([logs[best_index][m] for m in METRICS])
+    tolerance = objective["cost_floor_tolerance"]
+    best_cost = base[2]
+    selected = (checkpoint, best_index)
+    for shift, surplus in COST_FLOOR_GRID[:objective["cost_floor_episodes"]]:
+        start = time.perf_counter()
+        theta = np.zeros((4, D))
+        theta[:, :checkpoint.shape[1]] = checkpoint
+        theta[:, 11] += shift
+        theta[2, BASE_D] = surplus
+        _, metric, coverage, peak, _, _ = episode(problem, theta, variant, False)
+        metric = np.asarray(metric)
+        admissible = (metric[0] <= base[0] * (1. + tolerance)
+                      and metric[1] <= base[1] * (1. + tolerance)
+                      and metric[3] - base[3] <= objective["cost_floor_lateness"] * due_sum)
+        if admissible and metric[2] < best_cost:
+            best_cost = metric[2]
+            selected = (theta, len(logs))
+        logs.append({"episode": len(logs) + 1, **dict(zip(METRICS, metric)),
+                     "return": -float(np.log(metric[2] / base[2])) if admissible else -np.inf,
+                     "simulator_steps": n, "scored_pairs": coverage, "max_pairs": peak,
+                     "rollout_steps": 0, "policy_gradient_updates": 0, "update_norm": 0.,
+                     "checkpoint": False, "episode_wall_s": time.perf_counter() - start})
+    return selected
 
 
 def official(workflow, records, events, traced):
@@ -127,7 +236,8 @@ def export_trace(directory, workflow, events, blocks):
 
 
 def run_job(job):
-    inst, due, group, seed, name, result_root, epochs = job
+    inst, due, group, seed, name, result_root, epochs = job[:7]
+    objective = job[7] if len(job) > 7 else DEFAULT_OBJECTIVE
     identifier = f"{inst.stem}__seed{seed}"
     folder = result_root / "runs" / name / identifier
     folder.mkdir(parents=True, exist_ok=True)
@@ -138,7 +248,7 @@ def run_job(job):
     w = Workflow(inst, due)
     problem = pack(w)
     train_start = time.perf_counter()
-    theta, epochs_log = train(problem, seed, name, epochs)
+    theta, epochs_log = train(problem, seed, name, epochs, objective)
     training_s = time.perf_counter() - train_start
     write_csv(folder / "training.csv", epochs_log)
     np.savez_compressed(folder / "policy.npz", theta=theta,
@@ -177,6 +287,7 @@ def run_job(job):
               "official_replay_s": official_s, "diagnostics_wall_s": forecast_s,
               "rollout_steps_in_policy": 0, "diagnostic_forks": fork_calls,
               "diagnostic_steps": fork_steps, "scored_pairs": score_count, "peak_pairs": peak,
+              **{f"objective_{k}": v for k, v in objective.items()},
               "model_parameter_count": theta.size, "model_bytes": theta.nbytes,
               "weight_M_span": float(np.ptp(events[:, 8])) if inspect_all else None,
               "weight_E_span": float(np.ptp(events[:, 9])) if inspect_all else None,
@@ -227,11 +338,16 @@ def experiment(args):
         plan = plan[:args.limit]
     if not plan:
         raise ValueError("No workflow matches the requested run plan")
-    jobs = [(inst, due, group, seed, name, args.output, args.episodes)
+    objective = objective_config(cost_weight=args.cost_weight, tardiness_weight=args.tardiness_weight,
+                                 tardiness_timing=args.tardiness_timing, gamma=args.gamma,
+                                 cost_floor_episodes=args.cost_floor_episodes,
+                                 cost_floor_tolerance=args.cost_floor_tolerance,
+                                 cost_floor_lateness=args.cost_floor_lateness)
+    jobs = [(inst, due, group, seed, name, args.output, args.episodes, objective)
             for name in args.variants for inst, due, group, seed in plan]
     config = {**host(), "cpu": os.environ.get("PROCESSOR_IDENTIFIER", ""),
               "workers": args.workers, "episodes": args.episodes, "variants": args.variants,
-              "development": args.dev, "planned_runs": len(jobs)}
+              "development": args.dev, "planned_runs": len(jobs), "objective": objective}
     (args.output / "run_environment.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     warm()
     start = time.perf_counter()
@@ -263,6 +379,17 @@ def main():
     run.add_argument("--dev", action="store_true")
     run.add_argument("--group")
     run.add_argument("--limit", type=int)
+    run.add_argument("--cost-weight", type=float, help="return coefficient on log cost (default 6)")
+    run.add_argument("--tardiness-weight", type=float, help="return coefficient on log1p tardiness (default .065)")
+    run.add_argument("--tardiness-timing", choices=TIMINGS,
+                     help="episodic total (default), full lateness at assignment, or interval accrual")
+    run.add_argument("--gamma", type=float, help="per-decision discount for timed tardiness charges")
+    run.add_argument("--cost-floor-episodes", type=int,
+                     help="extra cost-floor episodes after the ES budget (0 disables, at most 10)")
+    run.add_argument("--cost-floor-tolerance", type=float,
+                     help="allowed relative makespan and energy increase in the cost-floor stage")
+    run.add_argument("--cost-floor-lateness", type=float,
+                     help="allowed extra tardiness as a fraction of the summed due dates")
     fixed = commands.add_parser("infer")
     fixed.add_argument("--instance", type=Path, required=True)
     fixed.add_argument("--deadlines", type=Path, required=True)

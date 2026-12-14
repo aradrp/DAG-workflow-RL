@@ -1,0 +1,24 @@
+{
+  "platform": "Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "numpy": "1.26.4",
+  "numba": "0.68.1",
+  "scipy": "1.16.3",
+  "cpu": "",
+  "workers": 4,
+  "episodes": 20,
+  "variants": [
+    "full"
+  ],
+  "development": false,
+  "planned_runs": 45,
+  "objective": {
+    "cost_weight": 6.0,
+    "tardiness_weight": 0.065,
+    "tardiness_timing": "episodic",
+    "gamma": 1.0,
+    "cost_floor_episodes": 10,
+    "cost_floor_tolerance": 0.11,
+    "cost_floor_lateness": 0.01
+  }
+}

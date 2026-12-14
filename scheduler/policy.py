@@ -11,6 +11,7 @@ FEATURES = (
     "child_release_lag", "child_completion_lag", "child_tardiness",
     "pressure_weighted_peer_delay", "max_peer_tardiness_delta", "scarce_vm_x_urgency",
     "slack", "speed_mismatch", "capacity_overhang", "exposed_wait", "tail_price", "next_completion",
+    "surplus_capacity_price",
 )
 FORECAST_FIELDS = ("frontier_children", "mean_child_release_lag_s",
                    "mean_child_proxy_finish_lag_s", "mean_child_proxy_tardiness_s",
@@ -18,8 +19,11 @@ FORECAST_FIELDS = ("frontier_children", "mean_child_release_lag_s",
                    "max_peer_tardiness_increase_s", "max_peer_delay_s",
                    "capacity_overhang_s", "exposed_wait_s", "next_completion_lag_s")
 D = len(FEATURES)
+# The primary actor uses the first 28 features. The extended cost-floor stage adds one
+# coefficient column for surplus_capacity_price. Narrower actors ignore later features.
+BASE_D = 28
 # Domain prior for parameter-space RL. No separate guide runs during inference.
-PRIOR = np.zeros((4, D))
+PRIOR = np.zeros((4, BASE_D))
 PRIOR[:, [0, 2, 5, 6, 7, 9, 12, 16, 17, 18, 19, 20, 22, 23, 24, 25]] = (
     -.15, -2., -.1, .55, .18, -.24, -.08, -.03, -.025, -.16, -.10,
     -.30, -.38, -.65, -2.8, -.27)
@@ -95,9 +99,10 @@ def score_frame(problem, time, horizon, ready, nr, free, nf, available, arrivals
                     ranks[j, h] = priority
                     panel[j, h] = u
                     break
+    width = theta.shape[1]
     coef = np.zeros(D)
     for k in range(4):
-        for d in range(D):
+        for d in range(width):
             coef[d] += w[k] * theta[k, d]
     pending = np.inf
     for j in range(m):
@@ -203,6 +208,10 @@ def score_frame(problem, time, horizon, ready, nr, free, nf, available, arrivals
             f[26] = f[11] / (1. + max(0., floor - time) / (8. * scale)) if variant != 1 else 0.
             next_lag = min(pending, finish) - time if variant != 1 else 0.
             f[27] = squash(next_lag / scale)
+            # When free VMs outnumber ready tasks, some VM will stay idle. Idle time is not
+            # billed, so the price premium decides which VM idles, gated by spare slack.
+            spare = max(0., slack - (r - fastest))
+            f[28] = f[11] * max(0., (nf - nr) / nf) * squash(spare / (4. * scale))
             raw[row, 10] = next_lag
             raw[row, 8] = overhang
             raw[row, 9] = exposed
@@ -215,7 +224,7 @@ def score_frame(problem, time, horizon, ready, nr, free, nf, available, arrivals
             raw[row, 6] = peer_tardy
             raw[row, 7] = max_delay
             actor_score = 0.
-            for d in range(D):
+            for d in range(width):
                 actor_score += coef[d] * f[d]
             logits[row] = actor_score
             row += 1
