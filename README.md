@@ -1,14 +1,42 @@
+<div align="center">
+
 # Reservation-aware reinforcement learning for DAG workflows
 
-[راهنمای فارسی](START_HERE_FA.md) · [Research manuscript](docs/research_manuscript.pdf) · [Assignment](docs/course_assignment.pdf)
+**A small learned scheduler that decides which task runs next, and on which fog or cloud VM.**
 
-A four-head actor scores every ready task paired with every free VM. It combines successor availability, the delay a reservation imposes on competing tasks, and the part of its own placement delay that exceeds the available slack. A parameter-space reinforcement learning update trains a separate policy per workflow and seed. The frozen actor makes the final joint decision.
+![Python 3.12](https://img.shields.io/badge/python-3.12-257de0)
+![CPU only](https://img.shields.io/badge/hardware-CPU%20only-55677b)
+![Cells better](https://img.shields.io/badge/beats%20published%20mean-24%2F24%20cells-007771)
+![Schedules validated](https://img.shields.io/badge/schedules%20validated-45%2F45-007771)
+
+[راهنمای فارسی](START_HERE_FA.md) · [Manuscript](docs/research_manuscript.pdf) · [Slides](docs/defense/defense_slides.pdf) · [Assignment](docs/course_assignment.pdf)
+
+[Results](#results) · [How it works](#how-it-works) · [Limits](#limits) · [Reproduce](#reproduce) · [Repository map](#repository-map)
+
+</div>
+
+---
+
+A workflow is a graph of tasks in which some tasks must wait for others. Whenever a task is ready and a VM is free, the scheduler picks one (task, VM) pair. Giving a fast VM to one task can delay another that needs it more, so this actor forecasts that delay before it commits. It is trained per workflow, has 112 coefficients, and is measured on makespan, energy, cost and total tardiness.
 
 ## Results
 
-All tables give the percent by which our group mean is **lower** than the printed DAQ-TORL mean in [Tables 9 and 10](https://orbilu.uni.lu/handle/10993/69661). Positive means better. Each synthetic group averages ten DAGs. Each scientific group averages five seeds on one topology. Every schedule below passes the course evaluator (`benchmark.batch_validate`).
+![Both packages against the published means](submission/extended_cost_floor/figures/published_comparison.png)
 
-### Best result: cost-floor package, 24 of 24 cells better
+Gains are the percent by which our group mean is **lower** than the DAQ-TORL mean printed in [Tables 9 and 10](https://orbilu.uni.lu/handle/10993/69661). S1 to S3 average ten synthetic DAGs each. CyberShake, Inspiral and Montage average five seeds on one topology each. All schedules pass the unchanged course evaluator.
+
+| | Primary study | Cost-floor package |
+|---|---|---|
+| Cells better than the published mean | 21 of 24 | **24 of 24** |
+| Training episodes per run | 20, as in the paper | 30 |
+| Status | Confirmatory, frozen | Exploratory, tolerance chosen after seeing results |
+| Cells better under all five seeds | 18 of 24 | 19 of 24 |
+| Files | [schedules](submission/schedules) · [metrics](submission/validated_metrics.csv) · [comparison](submission/published_daq_torl_comparison.csv) | [schedules](submission/extended_cost_floor/schedules) · [metrics](submission/extended_cost_floor/validated_metrics.csv) · [comparison](submission/extended_cost_floor/published_comparison.csv) |
+
+<details>
+<summary><b>Exact numbers for both packages</b></summary>
+
+**Cost-floor package**
 
 | Group | Makespan | Energy | Cost | Tardiness |
 |---|---:|---:|---:|---:|
@@ -19,11 +47,7 @@ All tables give the percent by which our group mean is **lower** than the printe
 | Inspiral | +0.069% | +0.044% | +0.046% | +99.980% |
 | Montage | +0.100% | +0.164% | +0.324% | +97.912% |
 
-The [45 schedules](submission/extended_cost_floor/schedules), [validated metrics](submission/extended_cost_floor/validated_metrics.csv) and [comparison table](submission/extended_cost_floor/published_comparison.csv) are in `submission/extended_cost_floor`. After 20 training episodes, ten extra episodes add one actor input, the surplus-capacity price, and keep the cheapest episode within a makespan and energy tolerance. The tolerance is 3% for five groups and 11% for Montage. It was chosen per group after seeing results, and the budget is 30 episodes instead of 20. Margins in makespan, energy and cost are small: the [capacity bound](submission/joint_bounds.csv) caps simultaneous gains below 5% in every group, and at 0.28% for Inspiral. Under five seeds, 19 of 24 cells beat the printed mean every time. S2 cost and Inspiral are not stable. See [docs/extended_experiments.md](docs/extended_experiments.md) for ablations, the five-seed panel and a check on 12 fresh DAGs.
-
-![Both packages against the printed means](submission/extended_cost_floor/figures/published_comparison.png)
-
-### Primary 20-episode study: 21 of 24 cells better
+**Primary study**
 
 | Group | Makespan | Energy | Cost | Tardiness |
 |---|---:|---:|---:|---:|
@@ -34,66 +58,154 @@ The [45 schedules](submission/extended_cost_floor/schedules), [validated metrics
 | Inspiral | +0.411% | +0.282% | +0.003% | +99.980% |
 | Montage | +9.863% | +7.378% | **−1.389%** | +97.427% |
 
-This is the frozen, confirmatory study with exactly 20 episodes per run, the budget the paper uses. Its [schedules](submission/schedules) are the required 45-file submission. Cost is slightly worse than the printed mean in three groups. **8 of 24** cells clear the strict 5% margin: all six tardiness cells plus Montage makespan and energy. In a separate [five-seed panel](submission/sensitivity/stability.csv), 18 cells improve under all five seeds. No individual DAQ-TORL runs were available for paired tests.
+Eight primary cells clear the strict 5% margin: all six tardiness cells, plus Montage makespan and energy.
 
-### Project question: when to charge lateness
+</details>
 
-Charging a task's full lateness when it is assigned versus charging lateness as it accrues per interval made no significant difference on 30 matched DAGs at γ = 0.995 or 0.999 (all Holm p ≥ 0.99). See [submission/reward_timing](submission/reward_timing).
+### When should lateness be charged?
+
+One experiment compares charging a task's full lateness when it is assigned with charging it gradually while the task stays unfinished past its deadline. On 30 matched DAGs, **neither timing was significantly better** on any of the four outcomes (γ = 0.995 and 0.999, all Holm p ≥ 0.99). This learner optimizes a whole-episode return, so timing can only act through the discount γ. See [the study](docs/extended_experiments.md#2-reward-timing-lateness-at-assignment-versus-per-interval) and [its data](submission/reward_timing).
+
+### What each part contributes
+
+![Tardiness of the full actor against five controls](submission/figures/tardiness_ablation.png)
+
+Removing the forecasts or the reservation signal raises tardiness significantly. Adaptive weights did not beat fixed weights.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Event<br/>ready tasks × free VMs"] --> B["28 features per pair<br/>time, energy, price, slack"]
+    A --> C["Forecasts per pair<br/>children released,<br/>rival tasks delayed"]
+    A --> D["State and recent outcomes"]
+    C --> B
+    D --> E["Four weights w(t)<br/>makespan, energy,<br/>cost, tardiness"]
+    B --> F["Score = Σ w · θ · features"]
+    E --> F
+    F --> G["Run the best pair<br/>advance the clock"]
+    G --> A
+```
+
+1. **Score everything.** Every ready task is paired with every free VM. No pair is filtered out, and the highest score is executed.
+2. **Look ahead.** For each pair, the actor estimates when child tasks become ready and how much later rival tasks would finish if this VM were taken.
+3. **Adapt.** The four objective weights move with the state of the run and the outcomes seen so far.
+4. **Learn.** Training perturbs all coefficients in two opposite directions, runs one full episode each way, and steps toward the better one. Ten such updates make 20 episodes. The best training episode is frozen.
+5. **Cut cost (cost-floor package only).** Ten more episodes test a 29th feature that decides which expensive VM stays idle when VMs outnumber ready tasks. The cheapest episode within a makespan and energy tolerance is kept.
+
+<details>
+<summary><b>See the weights and coverage during two runs</b></summary>
+
+![Objective weights and scored pairs](submission/figures/weights_and_coverage.png)
+
+</details>
+
+## Limits
+
+- **Tardiness gains need context.** The supplied deadlines are a greedy earliest-finish schedule plus 10%. That greedy rule alone therefore reaches zero tardiness on all 33 inputs, which our actor does not. In exchange, it misses the published cost in five of six groups. Our primary actor beats it on makespan and energy in all six groups and on cost in four ([data](submission/greedy_reference.csv)).
+- **The 24/24 result is exploratory.** The tolerance is 3% for five groups and 11% for Montage, picked after seeing results. With 3% everywhere, 23 of 24 cells improve. On 12 fresh DAGs the same rule cut cost by 0.41% against the primary actor (Holm p = 0.008) and raised makespan by 1.40%.
+- **Some margins are thin.** S2 cost and the Inspiral cells change sign between seeds.
+- **No paired test against DAQ-TORL.** Only its group means are published.
+- **Training is per workflow.** This is not evidence of zero-shot generalization.
+
+![Each seed against the published mean](submission/extended_cost_floor/figures/seed_stability.png)
+
+Small gains are partly physical. Even a relaxed model that ignores precedence and transfers cannot improve makespan, energy and cost by 5% at once in any group. The [ceiling](submission/joint_bounds.csv) ranges from 0.28% for Inspiral to 4.00% for Montage.
+
+![Makespan against its physical lower bound](submission/figures/makespan_lower_bound.png)
 
 ## Reproduce
 
-Tested on Windows 11, Python 3.12.2, Intel Core i9-13950HX, CPU only. The full check below, including `research.reproduce`, was repeated on Linux with Python 3.12.3 and 4 cores: all 405 schedules, 45 retrained actors and their scores matched exactly. Use Python 3.12. NumPy 1.26.4 has no wheel for 3.13. Use a fresh environment. In PowerShell, from this directory:
+Use Python 3.12 in a fresh environment (NumPy 1.26.4 has no wheel for 3.13).
 
-    python -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    python -m pip install -r requirements.txt
-    $env:OPENBLAS_NUM_THREADS = "1"
-    $env:OMP_NUM_THREADS = "1"
+**Linux or macOS**
 
-On Linux or macOS:
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+```
 
-    python3.12 -m venv .venv
-    source .venv/bin/activate
-    python -m pip install -r requirements.txt
-    export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
- If PowerShell blocks activation, substitute `.\.venv\Scripts\python` for `python`. Initial compilation can take longer than inference.
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:OPENBLAS_NUM_THREADS = "1"
+$env:OMP_NUM_THREADS = "1"
+```
+
+If PowerShell blocks activation, use `.\.venv\Scripts\python` instead of `python`.
 
 ### Check the supplied evidence
 
-    python -m unittest discover -s tests -v
-    python -m benchmark.batch_validate --schedules submission/schedules --output replayed_metrics.csv
-    python -m research.verify --runs submission
-    python -m research.reproduce --runs submission --workers 6
+```bash
+python -m unittest discover -s tests -v
+python -m benchmark.batch_validate --schedules submission/schedules --output replayed_metrics.csv
+python -m research.verify --runs submission
+python -m research.reproduce --runs submission --workers 4
+python -m research.extended --reproduce submission/extended_cost_floor
+```
 
-The last command independently replays 405 schedules, matches each to its saved actor, retrains the 45 primary actors, and checks their full scores, forecasts, and decisions. The supplied [simulator protocol](BENCHMARK_PROTOCOL.md) defines times, deadlines and physical units. Inputs and the public simulator are unchanged.
+`research.reproduce` replays 405 schedules, retrains the 45 primary actors and compares every score, forecast and decision. It takes about a minute on four cores. Results matched exactly on Windows 11 (Python 3.12.2) and Linux (Python 3.12.3).
 
-### Recreate one schedule
+<details>
+<summary><b>Recreate one schedule</b></summary>
 
-    python -m scheduler.run infer --instance data/CyberShake_1000.json --deadlines deadlines/CyberShake_1000.csv --policy submission/runs/full/CyberShake_1000__seed42/policy.npz --schedule demo_replay/CyberShake_1000__seed42.csv --audit demo_replay/audit
-    python -m benchmark.replay data/CyberShake_1000.json deadlines/CyberShake_1000.csv demo_replay/CyberShake_1000__seed42.csv
+```bash
+python -m scheduler.run infer --instance data/CyberShake_1000.json --deadlines deadlines/CyberShake_1000.csv --policy submission/runs/full/CyberShake_1000__seed42/policy.npz --schedule demo_replay/CyberShake_1000__seed42.csv --audit demo_replay/audit
+python -m benchmark.replay data/CyberShake_1000.json deadlines/CyberShake_1000.csv demo_replay/CyberShake_1000__seed42.csv
+```
 
-### Train from scratch
+</details>
 
-Use a new output directory each time. The supplementary steps precede manuscript generation because its tables use their results.
+<details>
+<summary><b>Train everything from scratch</b></summary>
 
-    python -m scheduler.run experiment --dev --episodes 20 --workers 2 --output dev_reproduction
-    python -m scheduler.run experiment --episodes 20 --workers 8 --output reproduced
-    python -m benchmark.batch_validate --schedules reproduced/schedules --output reproduced/validated_metrics.csv
-    python -m research.analyze --runs reproduced
-    python -m research.bounds --runs reproduced
-    python -m research.stability --runs reproduced --workers 6
-    python -m research.reproduce --runs reproduced --workers 6
-    python -m research.figures --runs reproduced
-    python -m research.manuscript --runs reproduced --output reproduced/manuscript.pdf
+Use a new output directory each time.
 
-For the extended experiments see the commands in [docs/extended_experiments.md](docs/extended_experiments.md).
+```bash
+python -m scheduler.run experiment --dev --episodes 20 --workers 2 --output dev_reproduction
+python -m scheduler.run experiment --episodes 20 --workers 8 --output reproduced
+python -m benchmark.batch_validate --schedules reproduced/schedules --output reproduced/validated_metrics.csv
+python -m research.analyze --runs reproduced
+python -m research.bounds --runs reproduced
+python -m research.stability --runs reproduced --workers 6
+python -m research.reproduce --runs reproduced --workers 6
+python -m research.figures --runs reproduced
+python -m research.manuscript --runs reproduced --output reproduced/manuscript.pdf
+```
 
-The manuscript generator is for this frozen study. Recheck narrative claims after changing the method.
+The manuscript text belongs to this frozen study. Recheck its claims after changing the method. Commands for the cost-floor, ablation, fresh-DAG and reward-timing studies are in [docs/extended_experiments.md](docs/extended_experiments.md).
 
-## What to inspect
+</details>
 
-- [Protocol and budget](docs/experiment.md) documents the pilot, per-run training, reference handling, statistical units and files.
-- [Official results](submission/validated_metrics.csv) give makespan in seconds, joules, cents and total task tardiness in seconds. [Group summaries](submission/group_metrics.csv) include SD, median and extrema for six variants.
-- [Published comparisons](submission/published_daq_torl_comparison.csv), [paired controls](submission/synthetic_paired_statistics.csv), [seed-level results](submission/sensitivity/group_by_seed.csv) and [forecast errors](submission/forecast_summary.csv) answer distinct questions.
-- [Training code](scheduler/run.py), [actor and forecasts](scheduler/policy.py), [event engine](scheduler/engine.py) and [diagnostic forks](scheduler/calibration.py) implement the experiments.
-- [Defense guide (Persian)](docs/defense/DEFENSE_GUIDE_FA.md) and [slides](docs/defense/defense_slides.pdf), rebuilt from the result files by `python docs/defense/build_slides.py`.
+<details>
+<summary><b>Redraw the figures</b></summary>
+
+```bash
+python -m research.figures --runs submission
+python -m research.extended_figures --package submission/extended_cost_floor
+python -m research.greedy_reference --output submission/greedy_reference.csv
+```
+
+</details>
+
+## Repository map
+
+| Path | What is inside |
+|---|---|
+| [`scheduler/policy.py`](scheduler/policy.py) | Features, forecasts, adaptive weights and pair scores |
+| [`scheduler/engine.py`](scheduler/engine.py) | Compiled event simulator that runs one episode |
+| [`scheduler/run.py`](scheduler/run.py) | Training, cost-floor stage, inference and export |
+| [`scheduler/workflow.py`](scheduler/workflow.py), [`calibration.py`](scheduler/calibration.py) | Input arrays, development DAGs, offline forecast checks |
+| [`benchmark/`](benchmark) | Course simulator and evaluator, unchanged ([protocol](BENCHMARK_PROTOCOL.md)) |
+| [`research/`](research) | Statistics, bounds, ablations, verification, figures, manuscript |
+| [`data/`](data), [`deadlines/`](deadlines) | 33 supplied workflows and due dates, unchanged |
+| [`submission/`](submission) | Schedules, trained actors, decision traces and result tables |
+| [`docs/`](docs) | [Experiment record](docs/experiment.md), [extended studies](docs/extended_experiments.md), manuscript, [defense guide in Persian](docs/defense/DEFENSE_GUIDE_FA.md) |
+| [`tests/`](tests) | 15 tests for the simulator, actor, ablations and reward timing |
+
+Based on S. Momenzadeh and N. Khaledian, [DAQ-TORL](https://doi.org/10.1016/j.future.2026.108881), *Future Generation Computer Systems* 189, 108881.
